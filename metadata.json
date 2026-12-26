@@ -1,0 +1,6 @@
+{
+  "name": "AsistenteCJ — Escritorio Jurídico de Venezuela",
+  "description": "Escritorio jurídico editorial para abogados en Venezuela: revisión de sentencias, redacción versionada de escritos, biblioteca normativa y Gacetas Oficiales con anonimización de datos.",
+  "requestFramePermissions": ["microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

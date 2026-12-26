@@ -1,0 +1,212 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: deny everything by default.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---------- Reusable Primitives ----------
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidPreferences(prefs) {
+      return prefs is map
+        && prefs.keys().hasAll(['model', 'anonymizeByDefault', 'strictWarningFooter', 'autoIncludeLegislation'])
+        && prefs.keys().hasOnly(['model', 'anonymizeByDefault', 'strictWarningFooter', 'autoIncludeLegislation'])
+        && prefs.model in ['gemini-helium', 'gemini-3.5-flash-lite']
+        && prefs.anonymizeByDefault is bool
+        && prefs.strictWarningFooter is bool
+        && prefs.autoIncludeLegislation is bool;
+    }
+
+    function isValidStringList(items, maxLen) {
+      return items is list
+        && items.size() <= maxLen
+        && (items.size() == 0 || (items[0] is string && items[0].size() <= 128));
+    }
+
+    // ---------- Validation Blueprints ----------
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll(['uid', 'fullName', 'email', 'primaryArea', 'preferences', 'disabledLegislationIds', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'fullName', 'email', 'inpre', 'primaryArea', 'preferences', 'disabledLegislationIds', 'createdAt', 'updatedAt'])
+        && data.uid is string
+        && isValidId(data.uid)
+        && data.uid == userId
+        && data.uid == request.auth.uid
+        && data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 120
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 160
+        && (!('inpre' in data) || data.inpre == null || (data.inpre is string && data.inpre.size() <= 40))
+        && data.primaryArea is string && data.primaryArea.size() >= 1 && data.primaryArea.size() <= 120
+        && isValidPreferences(data.preferences)
+        && isValidStringList(data.disabledLegislationIds, 100)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidConversation(data, userId) {
+      return data.keys().hasAll(['ownerId', 'title', 'areaLabel', 'attachedDocuments', 'messages', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'title', 'areaLabel', 'attachedDocuments', 'messages', 'createdAt', 'updatedAt'])
+        && data.ownerId is string
+        && isValidId(data.ownerId)
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 240
+        && data.areaLabel is string && data.areaLabel.size() >= 1 && data.areaLabel.size() <= 120
+        && data.attachedDocuments is list && data.attachedDocuments.size() <= 10
+        && (data.attachedDocuments.size() == 0 || data.attachedDocuments[0] is map)
+        && data.messages is list && data.messages.size() <= 100
+        && (data.messages.size() == 0 || data.messages[0] is map)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCustomLegislation(data, userId) {
+      return data.keys().hasAll(['ownerId', 'title', 'shortTitle', 'areaId', 'areaLabel', 'verified', 'needsVerification', 'summary', 'fullText', 'includeInRag', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'title', 'shortTitle', 'areaId', 'areaLabel', 'gazette', 'gazetteDate', 'verified', 'needsVerification', 'statusNote', 'summary', 'fullText', 'includeInRag', 'createdAt', 'updatedAt'])
+        && data.ownerId is string
+        && isValidId(data.ownerId)
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 240
+        && data.shortTitle is string && data.shortTitle.size() >= 1 && data.shortTitle.size() <= 80
+        && data.areaId is string && data.areaId.size() >= 1 && data.areaId.size() <= 40
+        && data.areaLabel is string && data.areaLabel.size() >= 1 && data.areaLabel.size() <= 120
+        && (!('gazette' in data) || data.gazette == null || (data.gazette is string && data.gazette.size() <= 160))
+        && (!('gazetteDate' in data) || data.gazetteDate == null || (data.gazetteDate is string && data.gazetteDate.size() <= 60))
+        && data.verified is bool
+        && data.needsVerification is bool
+        && (!('statusNote' in data) || data.statusNote == null || (data.statusNote is string && data.statusNote.size() <= 400))
+        && data.summary is string && data.summary.size() <= 1000
+        && data.fullText is string && data.fullText.size() >= 1 && data.fullText.size() <= 80000
+        && data.includeInRag is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // ---------- /users/{userId} (PII restricted strictly to owner) ----------
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && isOwner(userId);
+      allow list: if false;
+
+      allow create: if isVerified()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerified()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'inpre', 'primaryArea', 'preferences', 'disabledLegislationIds', 'updatedAt'])
+        );
+
+      allow delete: if isVerified() && isValidId(userId) && isOwner(userId);
+
+      // ---------- /users/{userId}/conversations/{conversationId} ----------
+      match /conversations/{conversationId} {
+        allow get: if isSignedIn()
+          && isValidId(userId)
+          && isValidId(conversationId)
+          && isOwner(userId);
+
+        allow list: if isSignedIn()
+          && isOwner(userId)
+          && existing().ownerId == request.auth.uid;
+
+        allow create: if isVerified()
+          && isValidId(userId)
+          && isValidId(conversationId)
+          && isOwner(userId)
+          && isValidConversation(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/users/$(userId));
+
+        allow update: if isVerified()
+          && isValidId(userId)
+          && isValidId(conversationId)
+          && isOwner(userId)
+          && isValidConversation(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            incoming().diff(existing()).affectedKeys().hasOnly(['title', 'areaLabel', 'attachedDocuments', 'messages', 'updatedAt'])
+          );
+
+        allow delete: if isVerified()
+          && isValidId(userId)
+          && isValidId(conversationId)
+          && isOwner(userId);
+      }
+
+      // ---------- /users/{userId}/customLegislation/{legislationId} ----------
+      match /customLegislation/{legislationId} {
+        allow get: if isSignedIn()
+          && isValidId(userId)
+          && isValidId(legislationId)
+          && isOwner(userId);
+
+        allow list: if isSignedIn()
+          && isOwner(userId)
+          && existing().ownerId == request.auth.uid;
+
+        allow create: if isVerified()
+          && isValidId(userId)
+          && isValidId(legislationId)
+          && isOwner(userId)
+          && isValidCustomLegislation(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/users/$(userId));
+
+        allow update: if isVerified()
+          && isValidId(userId)
+          && isValidId(legislationId)
+          && isOwner(userId)
+          && isValidCustomLegislation(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            incoming().diff(existing()).affectedKeys().hasOnly(['title', 'shortTitle', 'areaId', 'areaLabel', 'gazette', 'gazetteDate', 'verified', 'needsVerification', 'statusNote', 'summary', 'fullText', 'includeInRag', 'updatedAt'])
+          );
+
+        allow delete: if isVerified()
+          && isValidId(userId)
+          && isValidId(legislationId)
+          && isOwner(userId);
+      }
+    }
+  }
+}

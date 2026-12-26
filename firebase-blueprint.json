@@ -1,0 +1,189 @@
+{
+  "entities": {
+    "UserProfileDoc": {
+      "title": "Perfil profesional del abogado",
+      "description": "Datos privados del usuario autenticado, preferencias del motor IA y normas deshabilitadas.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID de Firebase Auth del propietario."
+        },
+        "fullName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "Nombre completo del abogado."
+        },
+        "email": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 160,
+          "description": "Correo electrónico del usuario (PII restringido al propietario)."
+        },
+        "inpre": {
+          "type": "string",
+          "maxLength": 40,
+          "description": "Número de INPREABOGADO opcional."
+        },
+        "primaryArea": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "Área jurídica principal."
+        },
+        "preferences": {
+          "type": "object",
+          "description": "Preferencias del motor Gemini y anonimización."
+        },
+        "disabledLegislationIds": {
+          "type": "array",
+          "description": "Lista acotada (máx. 100) de IDs de legislación excluidos del contexto RAG."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Marca de tiempo del servidor al crear el perfil."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Marca de tiempo del servidor de última actualización."
+        }
+      },
+      "required": ["uid", "fullName", "email", "primaryArea", "preferences", "disabledLegislationIds", "createdAt", "updatedAt"]
+    },
+    "ConversationDoc": {
+      "title": "Expediente o consulta jurídica",
+      "description": "Hilo de consulta, documentos adjuntos, revisiones estructuradas y escritos versionados del propietario.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID del propietario del expediente."
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 240,
+          "description": "Título del expediente o consulta."
+        },
+        "areaLabel": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "Materia jurídica asociada."
+        },
+        "attachedDocuments": {
+          "type": "array",
+          "description": "Documentos adjuntos (máx. 10 por conversación)."
+        },
+        "messages": {
+          "type": "array",
+          "description": "Mensajes del hilo (máx. 100 por conversación)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Marca de tiempo del servidor al crear la conversación."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Marca de tiempo del servidor al actualizar la conversación."
+        }
+      },
+      "required": ["ownerId", "title", "areaLabel", "attachedDocuments", "messages", "createdAt", "updatedAt"]
+    },
+    "CustomLegislationDoc": {
+      "title": "Ley o Gaceta Oficial importada",
+      "description": "Texto normativo cargado por el usuario para alimentar el contexto RAG de Gemini.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID del propietario."
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 240
+        },
+        "shortTitle": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "areaId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "areaLabel": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "gazette": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "gazetteDate": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "verified": {
+          "type": "boolean"
+        },
+        "needsVerification": {
+          "type": "boolean"
+        },
+        "statusNote": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "summary": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "fullText": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80000
+        },
+        "includeInRag": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "title", "shortTitle", "areaId", "areaLabel", "verified", "needsVerification", "summary", "fullText", "includeInRag", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfileDoc" },
+      "description": "Perfil privado aislado por usuario (contiene PII)."
+    },
+    "/users/{userId}/conversations/{conversationId}": {
+      "schema": { "$ref": "#/entities/ConversationDoc" },
+      "description": "Consultas, revisiones y escritos versionados pertenecientes al usuario."
+    },
+    "/users/{userId}/customLegislation/{legislationId}": {
+      "schema": { "$ref": "#/entities/CustomLegislationDoc" },
+      "description": "Textos legales y Gacetas Oficiales importadas por el usuario para RAG."
+    }
+  }
+}
